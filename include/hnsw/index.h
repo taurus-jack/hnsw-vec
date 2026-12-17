@@ -38,8 +38,9 @@ private:
 
     std::vector<Node> nodes_;
 
-    mutable std::vector<int> visited_;   // 搜索去重：token 标记，避免每次调用重新分配
-    mutable int visitToken_ = 0;
+    // 注意：搜索去重的 visited 数组已改为 searchLayer 内的 thread_local，
+    // 这样 searchKnn 对 nodes_ 只读、对 thread_local 只写各自线程的副本，
+    // 因此多个线程可以并发查询（配合服务层的 std::shared_mutex 读锁）。
 
     std::mt19937 rng_;
     std::uniform_real_distribution<float> uniform_;

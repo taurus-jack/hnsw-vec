@@ -1,0 +1,6 @@
+services:
+  hnsw-server:
+    build: .
+    image: hnsw-vec:latest
+    ports:
+      - "8080:8080"

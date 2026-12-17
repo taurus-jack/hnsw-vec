@@ -1,6 +1,7 @@
 #include "hnsw/index.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -34,13 +35,21 @@ std::vector<int> HnswIndex::searchLayer(const float* q,
     // results：大顶堆，保留最多 ef 个，堆顶是其中“最远的”
     std::priority_queue<Item> results;
 
-    ++visitToken_;
-    const int token = visitToken_;
+    // thread_local：每个线程一份 visited / token，避免并发查询时相互踩踏。
+    static thread_local std::vector<int> visited;
+    static thread_local int visitToken = 0;
+    if (visited.size() < nodes_.size()) visited.resize(nodes_.size(), 0);
+    ++visitToken;
+    if (visitToken == INT_MAX) {           // 极少见的溢出保护：重置标记
+        std::fill(visited.begin(), visited.end(), 0);
+        visitToken = 1;
+    }
+    const int token = visitToken;
 
     for (int ep : entryPoints) {
         if (ep < 0 || ep >= static_cast<int>(nodes_.size())) continue;
-        if (visited_[ep] == token) continue;
-        visited_[ep] = token;
+        if (visited[ep] == token) continue;
+        visited[ep] = token;
         const float d = distance(nodes_[ep].vec.data(), q, dim_, metric_);
         candidates.push({d, ep});
         results.push({d, ep});
@@ -54,8 +63,8 @@ std::vector<int> HnswIndex::searchLayer(const float* q,
 
         const auto& nbrs = nodes_[cid].neighbors[static_cast<std::size_t>(layer)];
         for (int e : nbrs) {
-            if (visited_[e] == token) continue;
-            visited_[e] = token;
+            if (visited[e] == token) continue;
+            visited[e] = token;
             const float d = distance(nodes_[e].vec.data(), q, dim_, metric_);
             if (static_cast<int>(results.size()) < ef) {
                 candidates.push({d, e});
@@ -122,7 +131,6 @@ void HnswIndex::addPoint(const float* vec) {
     node.vec.assign(vec, vec + dim_);
     node.neighbors.resize(level + 1);
     nodes_.push_back(std::move(node));
-    visited_.push_back(0);
 
     if (entryPoint_ == -1) {          // 第一个点
         entryPoint_ = id;
